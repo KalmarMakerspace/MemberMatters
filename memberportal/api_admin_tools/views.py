@@ -103,13 +103,8 @@ class MakeMember(APIView):
 
         # if they're a new member or account only
         if user.profile.state == "noob" or user.profile.state == "accountonly":
-            # give default door access
-            for door in models.Doors.objects.filter(all_members=True):
-                user.profile.doors.add(door)
-
-            # give default interlock access
-            for interlock in models.Interlock.objects.filter(all_members=True):
-                user.profile.interlocks.add(interlock)
+            # give default door/interlock access
+            user.profile.grant_default_access()
 
             # send the welcome email
             email = user.email_welcome()

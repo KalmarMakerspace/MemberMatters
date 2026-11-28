@@ -2,7 +2,6 @@ from asgiref.sync import sync_to_async
 from django.http import HttpRequest
 
 from profile.models import Profile
-from access.models import Doors, Interlock
 from api_admin_tools.models import *
 
 from rest_framework import status, permissions
@@ -447,15 +446,10 @@ class CompleteSignup(StripeAPIView):
         signupCheck = member_profile.can_signup()
 
         if signupCheck["success"]:
+            # give default door/interlock access before activating, so the
+            # device sync in activate() includes the new doors
+            member_profile.grant_default_access()
             member_profile.activate()
-
-            # give default door access
-            for door in Doors.objects.filter(all_members=True):
-                member_profile.doors.add(door)
-
-            # give default interlock access
-            for interlock in Interlock.objects.filter(all_members=True):
-                member_profile.interlocks.add(interlock)
 
             member_profile.user.email_membership_application()
             member_profile.user.email_welcome()
@@ -751,6 +745,11 @@ class StripeWebhook(StripeAPIView):
                 # set the subscription status to active
                 member_profile.subscription_status = "active"
                 member_profile.save()
+
+                # new members get default door/interlock access (returning
+                # members keep the access they already had)
+                if member_profile.state in ("noob", "accountonly"):
+                    member_profile.grant_default_access()
 
                 # activate their access card
                 member_profile.activate()
