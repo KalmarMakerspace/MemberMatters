@@ -410,6 +410,13 @@ class Profile(ExportModelOperationsMixin("profile"), models.Model):
         else:
             return False
 
+    def grant_default_access(self):
+        """Adds all doors and interlocks that members have access to by default."""
+        from access.models import Doors, Interlock
+
+        self.doors.add(*Doors.objects.filter(all_members=True))
+        self.interlocks.add(*Interlock.objects.filter(all_members=True))
+
     def sync_access(self):
         for door in self.doors.all():
             door.sync()
