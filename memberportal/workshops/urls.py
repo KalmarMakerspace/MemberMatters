@@ -39,4 +39,14 @@ urlpatterns = [
         views.NotificationReadView.as_view(),
         name="workshop_notification_read",
     ),
+    path(
+        "leader/sessions/",
+        views.LeaderSessionsView.as_view(),
+        name="workshop-leader-sessions",
+    ),
+    path(
+        "categories/create/",
+        views.CreateCategoryView.as_view(),
+        name="workshop_category_create",
+    ),
 ]

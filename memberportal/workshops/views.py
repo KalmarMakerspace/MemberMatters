@@ -3,23 +3,25 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.text import slugify
 from rest_framework import status
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import (
-    WorkshopCategory,
-    WorkshopSession,
     Booking,
     GeneralQueue,
     Notification,
+    WorkshopCategory,
+    WorkshopSession,
 )
 from .serializers import (
-    WorkshopCategorySerializer,
-    WorkshopSessionSerializer,
     BookingParticipantSerializer,
     NotificationSerializer,
+    WorkshopCategorySerializer,
+    WorkshopSessionSerializer,
 )
 from .services import (
     book_session,
@@ -27,8 +29,6 @@ from .services import (
     mark_attendance,
     publish_session,
 )
-
-from rest_framework.authentication import SessionAuthentication
 
 
 class CsrfExemptSessionAuthentication(SessionAuthentication):
@@ -44,8 +44,6 @@ class WorkshopBaseView(APIView):
 class WorkshopOverviewView(WorkshopBaseView):
     """Hämtar översikt: alla kategorier med köstatus + alla kommande publicerade pass."""
 
-    permission_classes = [IsAuthenticated]
-
     def get(self, request):
         categories = WorkshopCategory.objects.all()
         sessions = WorkshopSession.objects.filter(
@@ -53,8 +51,12 @@ class WorkshopOverviewView(WorkshopBaseView):
             end_time__gte=timezone.now(),
         ).select_related("category", "leader", "required_badge")
 
+        is_leader = request.user.is_staff or request.user.led_workshops.exists()
+
         return Response(
             {
+                "is_leader": is_leader,
+                "is_staff": request.user.is_staff,
                 "categories": WorkshopCategorySerializer(
                     categories, many=True, context={"request": request}
                 ).data,
@@ -65,10 +67,31 @@ class WorkshopOverviewView(WorkshopBaseView):
         )
 
 
+class LeaderSessionsView(WorkshopBaseView):
+    """Hämtar alla pass (även opublicerade och avslutade) för ansvarig ledare eller admin."""
+
+    def get(self, request):
+        if not (request.user.is_staff or request.user.led_workshops.exists()):
+            return Response(
+                {"error": "Saknar behörighet."}, status=status.HTTP_403_FORBIDDEN
+            )
+
+        sessions = WorkshopSession.objects.select_related(
+            "category", "leader", "required_badge"
+        ).order_by("-start_time")
+
+        if not request.user.is_staff:
+            sessions = sessions.filter(leader=request.user)
+
+        return Response(
+            WorkshopSessionSerializer(
+                sessions, many=True, context={"request": request}
+            ).data
+        )
+
+
 class BookSessionView(WorkshopBaseView):
     """Bokar ordinarie plats eller reservplats på ett pass."""
-
-    permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
         try:
@@ -91,8 +114,6 @@ class BookSessionView(WorkshopBaseView):
 class CancelBookingView(WorkshopBaseView):
     """Avbokar en befintlig plats."""
 
-    permission_classes = [IsAuthenticated]
-
     def post(self, request, booking_id):
         try:
             cancel_booking(booking_id, user=request.user)
@@ -106,8 +127,6 @@ class CancelBookingView(WorkshopBaseView):
 
 class GeneralQueueView(WorkshopBaseView):
     """Ställ sig i (POST) eller lämna (DELETE) den generella förturskön för en kategori."""
-
-    permission_classes = [IsAuthenticated]
 
     def post(self, request, category_id):
         category = get_object_or_404(WorkshopCategory, id=category_id)
@@ -126,8 +145,6 @@ class GeneralQueueView(WorkshopBaseView):
 class NotificationListView(WorkshopBaseView):
     """Hämtar användarens notiser."""
 
-    permission_classes = [IsAuthenticated]
-
     def get(self, request):
         notifications = Notification.objects.filter(user=request.user)[:30]
         return Response(NotificationSerializer(notifications, many=True).data)
@@ -135,8 +152,6 @@ class NotificationListView(WorkshopBaseView):
 
 class NotificationReadView(WorkshopBaseView):
     """Markerar en notis som läst."""
-
-    permission_classes = [IsAuthenticated]
 
     def post(self, request, notification_id):
         notif = get_object_or_404(Notification, id=notification_id, user=request.user)
@@ -147,8 +162,6 @@ class NotificationReadView(WorkshopBaseView):
 
 class SessionParticipantsView(WorkshopBaseView):
     """Deltagarlista för ansvarig ledare eller admin."""
-
-    permission_classes = [IsAuthenticated]
 
     def get(self, request, session_id):
         session = get_object_or_404(WorkshopSession, id=session_id)
@@ -166,8 +179,6 @@ class SessionParticipantsView(WorkshopBaseView):
 class MarkAttendanceView(WorkshopBaseView):
     """Ledare/admin bockar av Deltagit (true) eller Utebliven (false)."""
 
-    permission_classes = [IsAuthenticated]
-
     def post(self, request, booking_id):
         booking = get_object_or_404(Booking, id=booking_id)
         if not (request.user.is_staff or booking.session.leader == request.user):
@@ -180,18 +191,46 @@ class MarkAttendanceView(WorkshopBaseView):
         return Response({"message": "Närvaro uppdaterad."})
 
 
-class CreateSessionView(WorkshopBaseView):
-    """Skapar ett enskilt pass eller en återkommande serie (weekly / biweekly / monthly)."""
-
-    permission_classes = [IsAuthenticated]
+class CreateCategoryView(WorkshopBaseView):
+    """Endast admin kan skapa nya kategorier."""
 
     def post(self, request):
         if not request.user.is_staff:
             return Response(
-                {"error": "Endast admin/ledare kan skapa pass."},
+                {"error": "Endast admin kan skapa kategorier."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        name = request.data.get("name", "").strip()
+        if not name:
+            return Response(
+                {"error": "Kategorinamn måste fyllas i."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        slug = slugify(name)
+        if WorkshopCategory.objects.filter(slug=slug).exists():
+            return Response(
+                {"error": "En kategori med detta namn finns redan."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        category = WorkshopCategory.objects.create(
+            name=name,
+            slug=slug,
+            description=request.data.get("description", "").strip(),
+            is_general_intro=bool(request.data.get("is_general_intro", False)),
+        )
+        return Response(
+            WorkshopCategorySerializer(category, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class CreateSessionView(WorkshopBaseView):
+    """Alla inloggade medlemmar kan skapa ett enskilt pass eller en återkommande serie."""
+
+    def post(self, request):
         data = request.data.copy()
         repeat = data.pop("repeat", "none")  # none, weekly, biweekly, monthly
         repeat_count = int(data.pop("repeat_count", 1))
@@ -220,6 +259,7 @@ class CreateSessionView(WorkshopBaseView):
             session = WorkshopSession.objects.create(
                 **{
                     **serializer.validated_data,
+                    "leader": request.user,
                     "start_time": base_start + delta,
                     "end_time": base_end + delta,
                     "series_id": series_id,
