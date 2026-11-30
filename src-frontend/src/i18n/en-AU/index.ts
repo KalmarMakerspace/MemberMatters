@@ -40,6 +40,7 @@ export default {
     checkAccess: 'Access Permissions',
     memberbucks: 'Spacebucks',
     membershipPlan: 'Membership Plan',
+    workshops: 'Book Activity',
 
     Error404: 'Page Not Found',
     Error403: 'Error 403',
