@@ -15,7 +15,15 @@ class WorkshopCategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = WorkshopCategory
-        fields = ["id", "name", "slug", "description", "is_general_intro", "queue_count", "user_queue_position"]
+        fields = [
+            "id",
+            "name",
+            "slug",
+            "description",
+            "is_general_intro",
+            "queue_count",
+            "user_queue_position",
+        ]
 
     def get_queue_count(self, obj):
         return obj.general_queue.count()
@@ -88,7 +96,11 @@ class WorkshopSessionSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not request or not request.user.is_authenticated:
             return None
-        booking = obj.bookings.filter(user=request.user).exclude(status=Booking.Status.CANCELLED).first()
+        booking = (
+            obj.bookings.filter(user=request.user)
+            .exclude(status=Booking.Status.CANCELLED)
+            .first()
+        )
         if not booking:
             return None
         return {"id": booking.id, "status": booking.status}

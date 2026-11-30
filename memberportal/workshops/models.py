@@ -6,6 +6,7 @@ from django.utils import timezone
 
 class WorkshopCategory(models.Model):
     """T.ex. Allmän introduktion, Träslöjd, Metall, Keramik, CNC."""
+
     name = models.CharField(max_length=100, unique=True, verbose_name="Namn")
     slug = models.SlugField(max_length=100, unique=True)
     description = models.TextField(blank=True, verbose_name="Beskrivning")
@@ -26,6 +27,7 @@ class WorkshopCategory(models.Model):
 
 class UserQualification(models.Model):
     """Digitala märken (badges) som låser upp behörighet till verkstäder/kurser."""
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -99,10 +101,18 @@ class WorkshopSession(models.Model):
     )
 
     # Behörighetskriterier
-    open_for_all = models.BooleanField(default=False, verbose_name="Öppen för alla (även icke-medlemmar)")
-    requires_annual_membership = models.BooleanField(default=True, verbose_name="Kräver aktivt årsmedlemskap")
-    requires_lab_membership = models.BooleanField(default=False, verbose_name="Kräver labbmedlemskap")
-    requires_general_intro = models.BooleanField(default=False, verbose_name="Kräver genomförd/bokad Allmän intro")
+    open_for_all = models.BooleanField(
+        default=False, verbose_name="Öppen för alla (även icke-medlemmar)"
+    )
+    requires_annual_membership = models.BooleanField(
+        default=True, verbose_name="Kräver aktivt årsmedlemskap"
+    )
+    requires_lab_membership = models.BooleanField(
+        default=False, verbose_name="Kräver labbmedlemskap"
+    )
+    requires_general_intro = models.BooleanField(
+        default=False, verbose_name="Kräver genomförd/bokad Allmän intro"
+    )
     required_badge = models.ForeignKey(
         WorkshopCategory,
         on_delete=models.SET_NULL,
@@ -193,6 +203,7 @@ class Booking(models.Model):
 
 class GeneralQueue(models.Model):
     """Generell förturskö per kategori. Sortering på joined_at ger exakt köplats."""
+
     category = models.ForeignKey(
         WorkshopCategory,
         on_delete=models.CASCADE,
@@ -222,6 +233,7 @@ class GeneralQueue(models.Model):
 
 class Notification(models.Model):
     """Notiscenter på webbplatsen för användaren."""
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,

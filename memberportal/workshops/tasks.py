@@ -39,7 +39,10 @@ def process_workshop_schedules():
         ).count()
 
         # Undantag: Om kön har färre/lika många personer som antal platser, eller om fullbokat -> hoppa över Steg 2
-        if len(queue_entries) <= session.max_seats or confirmed_count >= session.max_seats:
+        if (
+            len(queue_entries) <= session.max_seats
+            or confirmed_count >= session.max_seats
+        ):
             session.priority_phase = WorkshopSession.PriorityPhase.NONE
             session.priority_expires_at = None
             session.save(update_fields=["priority_phase", "priority_expires_at"])
@@ -62,7 +65,9 @@ def process_workshop_schedules():
         is_published=True,
         priority_phase=WorkshopSession.PriorityPhase.STEP_2,
         priority_expires_at__lte=now,
-    ).update(priority_phase=WorkshopSession.PriorityPhase.NONE, priority_expires_at=None)
+    ).update(
+        priority_phase=WorkshopSession.PriorityPhase.NONE, priority_expires_at=None
+    )
 
     # 4. 24h-påminnelse & låsning av pass (< 24h före start)
     closing_sessions = WorkshopSession.objects.filter(

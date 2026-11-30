@@ -23,7 +23,14 @@ class UserQualificationAdmin(admin.ModelAdmin):
 
 @admin.register(WorkshopSession)
 class WorkshopSessionAdmin(admin.ModelAdmin):
-    list_display = ("category", "start_time", "room", "max_seats", "is_published", "priority_phase")
+    list_display = (
+        "category",
+        "start_time",
+        "room",
+        "max_seats",
+        "is_published",
+        "priority_phase",
+    )
     list_filter = ("category", "is_published", "priority_phase")
 
 

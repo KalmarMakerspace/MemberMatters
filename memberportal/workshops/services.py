@@ -24,7 +24,9 @@ def notify_user(user, message, link="", email_subject=None):
             send_mail(
                 subject=email_subject,
                 message=message,
-                from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@makerspace.local"),
+                from_email=getattr(
+                    settings, "DEFAULT_FROM_EMAIL", "noreply@makerspace.local"
+                ),
                 recipient_list=[user.email],
                 fail_silently=True,
             )
@@ -110,7 +112,10 @@ def check_user_eligibility(user, session):
             category=session.category, user=user
         ).exists()
         if not in_queue:
-            return False, "Passet är i utökad förtursfas (Steg 2) för personer i den generella kön."
+            return (
+                False,
+                "Passet är i utökad förtursfas (Steg 2) för personer i den generella kön.",
+            )
 
     return True, ""
 
@@ -121,7 +126,11 @@ def book_session(user, session_id):
     session = WorkshopSession.objects.select_for_update().get(id=session_id)
 
     # Dubbelbokningsspärr
-    if Booking.objects.filter(session=session, user=user).exclude(status=Booking.Status.CANCELLED).exists():
+    if (
+        Booking.objects.filter(session=session, user=user)
+        .exclude(status=Booking.Status.CANCELLED)
+        .exists()
+    ):
         raise ValidationError("Du är redan anmäld till detta tillfälle.")
 
     eligible, reason = check_user_eligibility(user, session)
@@ -167,14 +176,18 @@ def cancel_booking(booking_id, user=None, force=False):
     Avbokar en plats, uppgraderar nästa reserv automatiskt,
     behåller/lägger till i generell kö och hanterar korskoppling för Allmän intro.
     """
-    booking = Booking.objects.select_related("session", "session__category", "user").get(id=booking_id)
+    booking = Booking.objects.select_related(
+        "session", "session__category", "user"
+    ).get(id=booking_id)
     session = WorkshopSession.objects.select_for_update().get(id=booking.session_id)
 
     if user and booking.user != user and not force:
         raise ValidationError("Du kan bara avboka din egen plats.")
 
     if session.is_locked and not force:
-        raise ValidationError("Anmälan är låst (<24h innan start). Kontakta ansvarig ledare direkt.")
+        raise ValidationError(
+            "Anmälan är låst (<24h innan start). Kontakta ansvarig ledare direkt."
+        )
 
     was_confirmed = booking.status == Booking.Status.CONFIRMED
     booking.status = Booking.Status.CANCELLED
@@ -198,7 +211,9 @@ def cancel_booking(booking_id, user=None, force=False):
             ).exclude(status=Booking.Status.CANCELLED)
 
             for dep_booking in future_dependent_bookings:
-                dep_session = WorkshopSession.objects.select_for_update().get(id=dep_booking.session_id)
+                dep_session = WorkshopSession.objects.select_for_update().get(
+                    id=dep_booking.session_id
+                )
                 dep_was_confirmed = dep_booking.status == Booking.Status.CONFIRMED
                 dep_booking.status = Booking.Status.CANCELLED
                 dep_booking.save(update_fields=["status"])
@@ -234,7 +249,9 @@ def _promote_next_waitlist(session):
 @transaction.atomic
 def mark_attendance(booking_id, attended, leader_user):
     """Ledare bockar av närvaro. 'Deltagit' ger automatiskt badge på profilen."""
-    booking = Booking.objects.select_related("session", "session__category", "user").get(id=booking_id)
+    booking = Booking.objects.select_related(
+        "session", "session__category", "user"
+    ).get(id=booking_id)
     booking.status = Booking.Status.ATTENDED if attended else Booking.Status.NO_SHOW
     booking.save(update_fields=["status"])
 
