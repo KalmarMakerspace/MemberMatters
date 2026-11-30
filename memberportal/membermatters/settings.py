@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "api_general",
     "api_access",
     "api_meeting",
+    "workshops",
     "api_admin_tools",
     "api_billing",
     "api_metrics",

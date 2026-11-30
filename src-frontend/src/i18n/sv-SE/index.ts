@@ -40,6 +40,7 @@ export default {
     checkAccess: 'Åtkomsträttigheter',
     memberbucks: 'Spacebucks',
     membershipPlan: 'Medlemskap',
+    workshops: 'Boka aktivitet',
 
     Error404: 'Sidan finns inte',
     Error403: 'Error 403',

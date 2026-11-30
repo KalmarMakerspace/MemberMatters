@@ -48,6 +48,14 @@ const PageAndRouteConfig: PageAndRouteConfigType[] = [
     component: () => import('pages/Dashboard.vue'),
   },
   {
+    icon: icons.meetings,
+    to: '/workshops',
+    name: 'workshops',
+    loggedIn: true,
+    kiosk: true,
+    component: () => import('pages/WorkshopsPage.vue'),
+  },
+  {
     icon: icons.webcams,
     to: '/webcams',
     name: 'webcams',

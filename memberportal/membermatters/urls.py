@@ -45,6 +45,7 @@ urlpatterns = [
     path("", include("api_access.urls")),
     path("", include("api_member_tools.urls")),
     path("", include("api_meeting.urls")),
+    path("api/workshops/", include("workshops.urls")),
     path("", include("api_member_bucks.urls")),
     path("", include("api_billing.urls")),
     path("", include("api_admin_tools.urls")),
