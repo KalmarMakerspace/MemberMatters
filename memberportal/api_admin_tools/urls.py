@@ -89,6 +89,11 @@ urlpatterns = [
         name="ManageMembershipTierPlan",
     ),
     path(
+        "api/admin/plans/<int:plan_id>/price-change/",
+        views.PaymentPlanPriceChange.as_view(),
+        name="PaymentPlanPriceChange",
+    ),
+    path(
         "api/admin/settings/",
         views.ManageSettings.as_view(),
         name="ManageSettings",

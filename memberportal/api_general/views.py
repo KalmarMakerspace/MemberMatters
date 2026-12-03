@@ -409,7 +409,7 @@ class ProfileDetail(generics.GenericAPIView):
                 ),
                 "subscriptionState": p.subscription_status,
             },
-            "permissions": {"staff": user.is_staff},
+            "permissions": {"staff": user.is_staff, "admin": user.is_admin},
         }
 
         return Response(response)

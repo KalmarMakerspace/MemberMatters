@@ -538,6 +538,21 @@ export default {
     confirmSelection: 'Confirm',
     selectToContinue: 'Select a payment plan',
     noPlans: 'There are no payment plans available for this membership plan.',
+    priceChange: {
+      button: 'Change price',
+      title: 'Change price for existing subscriptions',
+      description:
+        'Enter the ID of a new Stripe Price (created in Stripe beforehand, on the same product, currency and billing interval). All active subscriptions on this plan will be moved to the new price from their next payment. No proration is applied and members are not emailed.',
+      newPriceId: 'New Stripe Price ID',
+      currentPriceId: 'Current Stripe Price ID: {id}',
+      confirm: 'Move all subscriptions on this plan to the new price?',
+      start: 'Change price',
+      status: 'Status: {status}',
+      progress:
+        'Total: {total} · Updated: {succeeded} · Skipped: {skipped} · Failed: {failed}',
+      errors: 'Errors',
+      failedToStart: 'Could not start the price change.',
+    },
     dueToday: 'Due Today: {amount}',
     intervalDescription: '{amount} every {interval}',
     interval: {
