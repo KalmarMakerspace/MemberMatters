@@ -532,6 +532,22 @@ export default {
     confirmSelection: 'Bekräfta',
     selectToContinue: 'Välj ett betalningsalternativ',
     noPlans: 'Det finns inga betalalternativ för denna medlemskapsnivå.',
+    priceChange: {
+      button: 'Ändra pris',
+      title: 'Ändra pris för befintliga prenumerationer',
+      description:
+        'Ange ID för ett nytt Stripe-pris (skapat i Stripe i förväg, på samma produkt, valuta och betalintervall). Alla aktiva prenumerationer på detta betalningsalternativ flyttas till det nya priset från nästa betalning. Ingen proportionering görs och medlemmarna får inget e-postmeddelande.',
+      newPriceId: 'Nytt Stripe-pris-ID',
+      currentPriceId: 'Nuvarande Stripe-pris-ID: {id}',
+      confirm:
+        'Flytta alla prenumerationer på detta betalningsalternativ till det nya priset?',
+      start: 'Ändra pris',
+      status: 'Status: {status}',
+      progress:
+        'Totalt: {total} · Uppdaterade: {succeeded} · Överhoppade: {skipped} · Misslyckade: {failed}',
+      errors: 'Fel',
+      failedToStart: 'Det gick inte att starta prisändringen.',
+    },
     dueToday: 'Att betala idag: {amount}',
     intervalDescription: '{amount} varje {interval}',
     interval: {

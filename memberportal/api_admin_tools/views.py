@@ -7,6 +7,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from constance import config
 from constance.backends.database.models import Constance as ConstanceSetting
+from django.db import transaction
 from django.db.models import F, Sum, Value, CharField, Count, Max
 from django.db.models.functions import Concat
 from django.db.utils import OperationalError
@@ -26,8 +27,10 @@ from memberbucks.models import (
 )
 from profile.models import User, UserEventLog, Profile
 from services import sms
+from api_general.permissions import IsPortalAdmin
 from services.emails import send_email_to_admin
-from .models import MemberTier, PaymentPlan
+from .models import MemberTier, PaymentPlan, PriceChange
+from .tasks import apply_price_change
 
 
 class StripeAPIView(APIView):
@@ -799,6 +802,152 @@ class ManageMembershipTierPlan(StripeAPIView):
         plan.delete()
 
         return Response()
+
+
+class PaymentPlanPriceChange(StripeAPIView):
+    """
+    get: lists the price changes for a payment plan (most recent first).
+    post: moves all subscriptions on a payment plan to a new Stripe price. The new price
+          must already exist in Stripe. Only available to portal admins (not staff).
+    """
+
+    permission_classes = (IsPortalAdmin,)
+
+    def get(self, request, plan_id):
+        try:
+            plan = PaymentPlan.objects.get(pk=plan_id)
+        except PaymentPlan.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        changes = plan.price_changes.select_related("initiated_by").order_by(
+            "-created"
+        )[:10]
+
+        affected_members = (
+            Profile.objects.filter(membership_plan=plan)
+            .exclude(stripe_subscription_id__isnull=True)
+            .exclude(stripe_subscription_id="")
+            .count()
+        )
+
+        return Response(
+            {
+                "currentPriceId": plan.stripe_id,
+                "affectedMembers": affected_members,
+                "priceChanges": [change.get_object() for change in changes],
+            }
+        )
+
+    def post(self, request, plan_id):
+        def bad_request(message):
+            return Response(
+                {"success": False, "message": message},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            plan = PaymentPlan.objects.select_related("member_tier").get(pk=plan_id)
+        except PaymentPlan.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        new_price_id = str(request.data.get("newPriceId") or "").strip()
+
+        if not new_price_id:
+            return bad_request("A new Stripe Price ID is required.")
+
+        # Re-submitting the plan's current price retries a previous run (eg. after
+        # failures). Subscriptions already on the new price are skipped by the task.
+        is_retry = new_price_id == plan.stripe_id
+
+        if (
+            is_retry
+            and not plan.price_changes.filter(new_price_id=new_price_id).exists()
+        ):
+            return bad_request("The plan already uses this Stripe Price.")
+
+        if (
+            PaymentPlan.objects.filter(stripe_id=new_price_id)
+            .exclude(pk=plan.pk)
+            .exists()
+        ):
+            return bad_request("Another payment plan already uses this Stripe Price.")
+
+        if plan.price_changes.filter(
+            status__in=[PriceChange.STATUS_PENDING, PriceChange.STATUS_RUNNING]
+        ).exists():
+            return bad_request("A price change for this plan is already in progress.")
+
+        try:
+            price = stripe.Price.retrieve(new_price_id)
+        except stripe.InvalidRequestError:
+            return bad_request(f"Stripe Price {new_price_id} was not found.")
+
+        recurring = price.get("recurring")
+
+        if not price.get("active"):
+            return bad_request("The Stripe Price is not active.")
+
+        if not recurring:
+            return bad_request("The Stripe Price is not a recurring price.")
+
+        if price.get("product") != plan.member_tier.stripe_id:
+            return bad_request(
+                "The Stripe Price belongs to a different product than this membership tier."
+            )
+
+        if str(price.get("currency")).lower() != plan.currency.lower():
+            return bad_request(
+                f"The Stripe Price currency ({price.get('currency')}) does not match the plan ({plan.currency})."
+            )
+
+        if (
+            str(recurring.get("interval")).lower() != plan.interval.lower()
+            or recurring.get("interval_count") != plan.interval_count
+        ):
+            return bad_request(
+                "The Stripe Price billing interval does not match the plan "
+                f"({recurring.get('interval_count')} {recurring.get('interval')} vs "
+                f"{plan.interval_count} {plan.interval})."
+            )
+
+        if price.get("unit_amount") is None:
+            return bad_request("The Stripe Price must have a fixed unit amount.")
+
+        # on a retry, keep recording the price the members are being moved from
+        previous_change = (
+            plan.price_changes.filter(new_price_id=new_price_id)
+            .order_by("-created")
+            .first()
+            if is_retry
+            else None
+        )
+
+        with transaction.atomic():
+            change = PriceChange.objects.create(
+                plan=plan,
+                old_price_id=(
+                    previous_change.old_price_id if previous_change else plan.stripe_id
+                ),
+                new_price_id=new_price_id,
+                old_cost=previous_change.old_cost if previous_change else plan.cost,
+                new_cost=price["unit_amount"],
+                initiated_by=request.user,
+            )
+
+            # new signups get the new price straight away
+            plan.stripe_id = new_price_id
+            plan.cost = price["unit_amount"]
+            plan.save(update_fields=["stripe_id", "cost"])
+
+            transaction.on_commit(lambda: apply_price_change.delay(change.id))
+
+        request.user.log_event(
+            f"Started price change for payment plan {plan.name} ({plan.member_tier.name}): "
+            f"{change.old_price_id} -> {change.new_price_id}.",
+            "admin",
+        )
+
+        return Response({"success": True, "priceChange": change.get_object()})
 
 
 class MemberBillingInfo(StripeAPIView):

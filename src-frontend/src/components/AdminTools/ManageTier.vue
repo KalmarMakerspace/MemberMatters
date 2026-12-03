@@ -70,38 +70,7 @@
           flat
           @row-click="managePlan"
           :rows="plans"
-          :columns="[
-            { name: 'name', label: 'Name', field: 'name', sortable: true },
-            {
-              name: 'visible',
-              label: 'Visible',
-              field: 'visible',
-              sortable: true,
-            },
-            {
-              name: 'featured',
-              label: 'Featured',
-              field: 'featured',
-              sortable: true,
-            },
-            {
-              name: 'cost',
-              label: 'Cost',
-              field: 'cost',
-              sortable: true,
-              format: (val) => `$${val}`,
-            },
-            {
-              name: 'interval',
-              label: 'Interval',
-              field: 'interval',
-              sortable: true,
-              format: (val, row) =>
-                `${row.intervalCount} ${row.interval}${
-                  row.intervalCount > 1 ? 's' : ''
-                }`,
-            },
-          ]"
+          :columns="planColumns"
           row-key="id"
           :filter="filter"
           v-model:pagination="pagination"
@@ -120,6 +89,17 @@
                 <q-icon :name="icons.search" />
               </template>
             </q-input>
+          </template>
+          <template v-slot:body-cell-actions="props">
+            <q-td :props="props">
+              <q-btn
+                dense
+                flat
+                color="primary"
+                :label="$t('paymentPlans.priceChange.button')"
+                @click.stop="openPriceChange(props.row)"
+              />
+            </q-td>
           </template>
           <template v-slot:top-left>
             <q-btn
@@ -262,11 +242,101 @@
         </q-card-actions>
       </q-card>
     </q-dialog>
+
+    <q-dialog v-model="priceChange.dialog" @hide="stopPriceChangePolling()">
+      <q-card style="min-width: 350px; max-width: 600px">
+        <q-card-section>
+          <div class="text-h6">
+            {{ $t('paymentPlans.priceChange.title') }}
+          </div>
+          <div class="text-subtitle2" v-if="priceChange.plan">
+            {{ priceChange.plan.name }}
+          </div>
+        </q-card-section>
+
+        <q-card-section class="q-pt-none">
+          <p>{{ $t('paymentPlans.priceChange.description') }}</p>
+          <p v-if="priceChange.info">
+            {{
+              $t('paymentPlans.priceChange.currentPriceId', {
+                id: priceChange.info.currentPriceId,
+              })
+            }}
+          </p>
+
+          <q-form @submit="submitPriceChange()">
+            <q-input
+              v-model="priceChange.newPriceId"
+              outlined
+              :label="$t('paymentPlans.priceChange.newPriceId')"
+              placeholder="price_..."
+              :disable="priceChange.loading || priceChangeInProgress"
+              :rules="[
+                (val) =>
+                  validateNotEmpty(val) || $t('validation.cannotBeEmpty'),
+              ]"
+            />
+
+            <q-banner
+              v-if="priceChange.error"
+              class="bg-negative text-white q-my-md"
+            >
+              {{ priceChange.error }}
+            </q-banner>
+
+            <div v-if="latestPriceChange" class="q-my-md">
+              <div>
+                {{
+                  $t('paymentPlans.priceChange.status', {
+                    status: latestPriceChange.status,
+                  })
+                }}
+                ({{ latestPriceChange.oldPriceId }} →
+                {{ latestPriceChange.newPriceId }})
+              </div>
+              <div>
+                {{ $t('paymentPlans.priceChange.progress', latestPriceChange) }}
+              </div>
+              <q-linear-progress
+                v-if="priceChangeInProgress"
+                class="q-mt-sm"
+                indeterminate
+              />
+              <div v-if="latestPriceChange.errors.length" class="q-mt-sm">
+                <div class="text-negative">
+                  {{ $t('paymentPlans.priceChange.errors') }}
+                </div>
+                <ul class="q-my-xs">
+                  <li
+                    v-for="error in latestPriceChange.errors"
+                    :key="error.subscriptionId"
+                  >
+                    {{ error.member }} ({{ error.subscriptionId }}):
+                    {{ error.error }}
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <q-card-actions align="right" class="text-primary">
+              <q-btn v-close-popup flat :label="$t('button.close')" />
+              <q-btn
+                color="primary"
+                type="submit"
+                :label="$t('paymentPlans.priceChange.start')"
+                :loading="priceChange.loading"
+                :disable="priceChange.loading || priceChangeInProgress"
+              />
+            </q-card-actions>
+          </q-form>
+        </q-card-section>
+      </q-card>
+    </q-dialog>
   </div>
 </template>
 
 <script lang="ts">
-import { defineComponent } from 'vue';
+import { computed, defineComponent } from 'vue';
 import { useStore } from 'vuex';
 import { AxiosResponse } from 'axios';
 import { api } from 'boot/axios';
@@ -280,9 +350,14 @@ export default defineComponent({
   setup() {
     const store = useStore();
     const getTiers = () => store.dispatch('adminTools/getTiers');
+    // only portal admins (not staff) can change prices of existing subscriptions
+    const isAdmin = computed(
+      () => store.getters['profile/profile']?.permissions?.admin === true
+    );
 
     return {
       getTiers,
+      isAdmin,
     };
   },
   data() {
@@ -312,6 +387,17 @@ export default defineComponent({
         interval: 'month',
       },
       addPlanDialog: false,
+      priceChange: {
+        dialog: false,
+        loading: false,
+        error: '',
+        newPriceId: '',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        plan: null as any,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        info: null as any,
+        pollTimer: null as ReturnType<typeof setInterval> | null,
+      },
       filter: '',
       pagination: {
         sortBy: 'name',
@@ -325,9 +411,65 @@ export default defineComponent({
     this.getTier();
     this.getPlans();
   },
+  beforeUnmount() {
+    this.stopPriceChangePolling();
+  },
   computed: {
     icons() {
       return icons;
+    },
+    planColumns() {
+      const columns = [
+        { name: 'name', label: 'Name', field: 'name', sortable: true },
+        {
+          name: 'visible',
+          label: 'Visible',
+          field: 'visible',
+          sortable: true,
+        },
+        {
+          name: 'featured',
+          label: 'Featured',
+          field: 'featured',
+          sortable: true,
+        },
+        {
+          name: 'cost',
+          label: 'Cost',
+          field: 'cost',
+          sortable: true,
+          format: (val: number) => `$${val}`,
+        },
+        {
+          name: 'interval',
+          label: 'Interval',
+          field: 'interval',
+          sortable: true,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          format: (val: string, row: any) =>
+            `${row.intervalCount} ${row.interval}${
+              row.intervalCount > 1 ? 's' : ''
+            }`,
+        },
+      ];
+
+      if (this.isAdmin) {
+        columns.push({
+          name: 'actions',
+          label: '',
+          field: 'id',
+          sortable: false,
+        });
+      }
+
+      return columns;
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    latestPriceChange(): any {
+      return this.priceChange.info?.priceChanges?.[0] ?? null;
+    },
+    priceChangeInProgress(): boolean {
+      return ['pending', 'running'].includes(this.latestPriceChange?.status);
     },
   },
   methods: {
@@ -428,6 +570,80 @@ export default defineComponent({
     managePlan(evt: InputEvent, row: any) {
       // TODO: make a MM UI to manage payment plans
       // this.$router.push({ name: 'managePlan', params: { planId: row.id } });
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    openPriceChange(plan: any) {
+      this.stopPriceChangePolling();
+      this.priceChange.plan = plan;
+      this.priceChange.newPriceId = '';
+      this.priceChange.error = '';
+      this.priceChange.info = null;
+      this.priceChange.dialog = true;
+      this.getPriceChanges();
+    },
+    getPriceChanges() {
+      return api
+        .get(`/api/admin/plans/${this.priceChange.plan.id}/price-change/`)
+        .then((response: AxiosResponse) => {
+          this.priceChange.info = response.data;
+
+          if (this.priceChangeInProgress) {
+            this.startPriceChangePolling();
+          } else if (this.priceChange.pollTimer) {
+            // the run just finished, refresh the plans to show the new cost
+            this.stopPriceChangePolling();
+            this.getPlans();
+          }
+        })
+        .catch(() => {
+          this.stopPriceChangePolling();
+          this.priceChange.error = this.$tc('error.requestFailed');
+        });
+    },
+    startPriceChangePolling() {
+      if (!this.priceChange.pollTimer) {
+        this.priceChange.pollTimer = setInterval(
+          () => this.getPriceChanges(),
+          2000
+        );
+      }
+    },
+    stopPriceChangePolling() {
+      if (this.priceChange.pollTimer) {
+        clearInterval(this.priceChange.pollTimer);
+        this.priceChange.pollTimer = null;
+      }
+    },
+    submitPriceChange() {
+      this.$q
+        .dialog({
+          title: this.$tc('confirmAction'),
+          message: this.$tc('paymentPlans.priceChange.confirm'),
+          cancel: true,
+          persistent: true,
+        })
+        .onOk(() => {
+          this.priceChange.loading = true;
+          this.priceChange.error = '';
+          api
+            .post(
+              `/api/admin/plans/${this.priceChange.plan.id}/price-change/`,
+              {
+                newPriceId: this.priceChange.newPriceId.trim(),
+              }
+            )
+            .then(() => {
+              this.priceChange.newPriceId = '';
+              this.getPlans();
+              this.getPriceChanges();
+            })
+            .catch((error) => {
+              this.priceChange.error =
+                error.response?.data?.message ||
+                this.$tc('paymentPlans.priceChange.failedToStart');
+            })
+            .finally(() => (this.priceChange.loading = false));
+        });
     },
     resetForm() {
       this.form = {
